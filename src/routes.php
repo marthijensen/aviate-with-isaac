@@ -5,6 +5,39 @@ declare(strict_types=1);
 /**
  * Application routes.
  */
+function loadUpcomingLessons(): array
+{
+    $upcomingLessons = [];
+    $upcomingLessonsError = null;
+
+    try {
+        $db = ReadOnlyDatabase::connect();
+        $zone = app_timezone();
+        $now = new DateTimeImmutable('now', $zone);
+
+        $statement = $db->prepare(
+            'SELECT id, student_id, apointment_date, start_time, apointment_type, status
+             FROM public.appointments
+             WHERE apointment_date >= :today
+             ORDER BY apointment_date ASC, start_time ASC'
+        );
+        $statement->execute(['today' => $now->format('Y-m-d')]);
+
+        $upcomingLessons = UpcomingLessons::prepare(
+            $statement->fetchAll(),
+            $db->query('SELECT id, first_name, last_name FROM public.students')->fetchAll(),
+            $now,
+            $zone,
+            10
+        );
+    } catch (Throwable $exception) {
+        error_log('Upcoming lessons: ' . $exception->getMessage());
+        $upcomingLessonsError = 'Upcoming lessons could not be loaded. Please try again later.';
+    }
+
+    return [$upcomingLessons, $upcomingLessonsError];
+}
+
 function app_router(): Router
 {
     $router = new Router();
@@ -486,7 +519,7 @@ function app_router(): Router
             error_log('Schedule lesson types: ' . $exception->getMessage());
             $lessonOptionsError = 'Lesson types could not be loaded.';
         }
-
+        [$upcomingLessons, $upcomingLessonsError] = loadUpcomingLessons();
         render('schedule', [
             'title' => 'Schedule Lesson',
             'fields' => [],
@@ -496,6 +529,8 @@ function app_router(): Router
             'studentOptionsError' => $studentOptionsError,
             'lessonOptions' => $lessonOptions,
             'lessonOptionsError' => $lessonOptionsError,
+            'upcomingLessons' => $upcomingLessons,
+            'upcomingLessonsError' => $upcomingLessonsError,
         ]);
     });
 
@@ -605,7 +640,7 @@ function app_router(): Router
                 http_response_code(500);
             }
         }
-
+        [$upcomingLessons, $upcomingLessonsError] = loadUpcomingLessons();
         render('schedule', [
             'title' => 'Schedule Lesson',
             'fields' => $fields,
@@ -615,6 +650,8 @@ function app_router(): Router
             'studentOptionsError' => $studentOptionsError,
             'lessonOptions' => $lessonOptions,
             'lessonOptionsError' => $lessonOptionsError,
+            'upcomingLessons' => $upcomingLessons,
+            'upcomingLessonsError' => $upcomingLessonsError,
         ]);
     });
 

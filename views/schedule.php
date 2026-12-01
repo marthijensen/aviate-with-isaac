@@ -163,5 +163,6 @@ $hiddenFields = $hiddenFields ?? [];
         </form>
 
     </article>
+    <?php require __DIR__ . '/upcoming-lessons.php'; ?>
 
 </section>
