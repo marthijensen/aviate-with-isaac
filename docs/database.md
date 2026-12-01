@@ -98,9 +98,75 @@ The `apointment_*` spelling matches the column names in Supabase.
 - Appointments with no `start_time` stay listed for their whole day, after the timed ones, and show "Time TBD".
 - Sorted by date, then time. Shows up to 10.
 
+## Student Progress Checklist (PR #13 / #16)
+
+The shared checklist displays all rows in `public.course_topics` for every student, regardless of their assigned course. Completion is stored independently by `student_id` and `course_topic_id` in `public.student_progress`. Checking a task records a completion timestamp; unchecking sets `is_completed` to false and clears that timestamp. The upsert requires a unique constraint or suitable unique index on the student/topic pair.
+
+### Restricted database roles
+
+During local integration testing on November 24, 2026, the team configured the following permissions and role-specific RLS policies on the shared Supabase database. The SQL below records the setup used during troubleshooting; it is not an automatically executed migration. Review existing policies and grants before applying to another environment. Policy creation is not idempotent.
+
+```sql
+GRANT SELECT ON public.course_topics, public.student_progress TO readonly_user;
+
+CREATE POLICY "readonly_user_read_course_topics"
+ON public.course_topics FOR SELECT TO readonly_user USING (true);
+
+CREATE POLICY "readonly_user_read_student_progress"
+ON public.student_progress FOR SELECT TO readonly_user USING (true);
+
+GRANT SELECT, INSERT ON public.student_progress TO aviate_writer;
+GRANT UPDATE (is_completed, completed_at)
+ON public.student_progress TO aviate_writer;
+GRANT SELECT ON public.course_topics TO aviate_writer;
+GRANT SELECT (id) ON public.students TO aviate_writer;
+GRANT USAGE ON SEQUENCE public.student_progress_progress_id_seq TO aviate_writer;
+
+CREATE POLICY "aviate_writer_read_topics"
+ON public.course_topics FOR SELECT TO aviate_writer USING (true);
+
+CREATE POLICY "aviate_writer_read_progress"
+ON public.student_progress FOR SELECT TO aviate_writer USING (true);
+
+CREATE POLICY "aviate_writer_insert_progress"
+ON public.student_progress FOR INSERT TO aviate_writer WITH CHECK (true);
+
+CREATE POLICY "aviate_writer_update_progress"
+ON public.student_progress FOR UPDATE TO aviate_writer
+USING (true) WITH CHECK (true);
+
+CREATE POLICY "aviate_writer_read_student_ids"
+ON public.students FOR SELECT TO aviate_writer USING (true);
+```
+
+These policies are for the dedicated server-side roles, not anonymous or authenticated public API clients. They permit access across students for the current internal development model. RLS remains enabled on the checklist tables; the writer only requires the student ID for existence validation. Keep credentials server-side and never commit them. Writes remain gated by `AVIATE_LOCAL_WRITES=1`, loopback address, and CSRF validation. Before any public deployment, implement appropriate per-user authentication and authorization and review role permissions.
+
+### Verification
+
+Manual testing confirmed that the universal checklist displays, checking and unchecking save to Supabase, completion timestamps are set/cleared appropriately, and progress persists across refreshes and PHP restarts. The saved rows were independently inspected in Supabase SQL Editor. Offline regression tests are provided in `tests/StudentProgressTest.php`; run those and the existing test suite before deployment. The student-profile aggregate counters remain placeholders outside this PR.
+
 ## Editing and Cancelling Lessons (Stories 31 and 32)
 
 - **Edit** updates `student_id`, `apointment_date`, `start_time` and `apointment_type` on one `appointments` row.
 - **Cancel** sets `status = 'cancelled'`. The row is kept, so the lesson stays on the student's record, labelled "Cancelled".
 - Both only change rows where `status = 'scheduled'` and the date is today or later. Cancelled, completed and past lessons are left alone.
-- Both write through `WriteDatabase`, so the restricted writer role needs `UPDATE` on `public.appointments` in addition to `INSERT`.
+- Both write through `WriteDatabase` as `aviate_writer`. The update statements filter on `id` and `status`, so besides `UPDATE` on the changed columns, Postgres also needs `SELECT` on those two columns. Granting only these columns keeps the role restricted:
+
+```sql
+GRANT SELECT (id, status) ON public.appointments TO aviate_writer;
+GRANT UPDATE (student_id, apointment_date, start_time, apointment_type, status)
+ON public.appointments TO aviate_writer;
+```
+
+If RLS is enabled on `public.appointments`, `aviate_writer` also needs policies like the checklist ones above. An `UPDATE` with a `WHERE` clause only sees rows allowed by a `SELECT` policy, so it needs both:
+
+```sql
+CREATE POLICY "aviate_writer_read_appointments"
+ON public.appointments FOR SELECT TO aviate_writer USING (true);
+
+CREATE POLICY "aviate_writer_update_appointments"
+ON public.appointments FOR UPDATE TO aviate_writer
+USING (true) WITH CHECK (true);
+```
+
+As with the checklist SQL, this isn't an automatically run migration. Review existing grants and policies first. Without these, saving an edit or cancellation fails with a "could not be saved" or "could not be cancelled" message, and the details are logged on the server.
