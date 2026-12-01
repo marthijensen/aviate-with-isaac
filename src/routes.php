@@ -172,29 +172,7 @@ function app_router(): Router
 
                             $recentLessons = $recentStatement->fetchAll();
 
-                            // Get the student's next five scheduled or cancelled
-                            // appointments, so cancellations stay visible.
-                            $upcomingStatement = $db->prepare(
-                                "SELECT
-                                    id,
-                                    apointment_date,
-                                    start_time,
-                                    apointment_type,
-                                    status
-                                FROM public.appointments
-                                WHERE student_id = :student_id
-                                AND apointment_date >= :today
-                                AND status IN ('scheduled', 'cancelled', 'canceled')
-                                ORDER BY apointment_date ASC, start_time ASC
-                                LIMIT 5"
-                            );
-
-                            $upcomingStatement->execute([
-                                'student_id' => $id,
-                                'today' => $today,
-                            ]);
-
-                            $upcomingAppointments = $upcomingStatement->fetchAll();
+                            $upcomingAppointments = Appointments::upcomingForStudent($db, (int) $id, $today);
 
                         } catch (Throwable $exception) {
                             error_log(
@@ -217,11 +195,13 @@ function app_router(): Router
         $notice = match ($_GET['notice'] ?? null) {
             'lesson-updated' => 'Lesson updated.',
             'lesson-cancelled' => 'Lesson cancelled.',
+            'lesson-dismissed' => 'Cancelled appointment removed from upcoming appointments.',
             default => null,
         };
 
         render('student-profile', [
             'title' => 'Student Profile',
+            'dismissAppointmentToken' => $student !== null ? csrf_token('dismiss_appointment_csrf') : null,
             'notice' => $notice,
             'student' => $student,
             'error' => $error,
@@ -720,6 +700,52 @@ function app_router(): Router
             'csrfToken' => csrf_token('cancel_lesson_csrf'),
             'errors' => ['Lesson could not be cancelled. Please try again.'],
         ]);
+    });
+
+    // Remove a cancelled appointment from the upcoming list, preserving its history.
+    $router->post('/appointments/dismiss', static function (): void {
+        if (!require_local_writes('Removing cancelled appointments is disabled in this environment.')
+            || !require_csrf('dismiss_appointment_csrf')) {
+            return;
+        }
+
+        $id = positive_id($_POST, 'appointment_id');
+        if ($id === null) {
+            http_response_code(400);
+            render_lesson_notice('Remove Cancelled Appointment', 'A valid lesson ID is required.');
+            return;
+        }
+
+        $studentId = null;
+        try {
+            $appointment = Appointments::find(ReadOnlyDatabase::connect(), $id);
+            if ($appointment === null) {
+                http_response_code(404);
+                render_lesson_notice('Remove Cancelled Appointment', 'Lesson not found.');
+                return;
+            }
+
+            $studentId = (int) $appointment['student_id'];
+            $today = (new DateTimeImmutable('now', app_timezone()))->format('Y-m-d');
+            if (!in_array($appointment['status'], ['cancelled', 'canceled'], true)
+                || (string) $appointment['apointment_date'] < $today) {
+                http_response_code(409);
+                render_lesson_notice('Remove Cancelled Appointment', 'Only upcoming cancelled appointments can be removed.', $studentId);
+                return;
+            }
+
+            if (!Appointments::dismissCancelled(WriteDatabase::connect(), $id)) {
+                http_response_code(409);
+                render_lesson_notice('Remove Cancelled Appointment', 'This appointment was already removed or changed. Return to the student profile.', $studentId);
+                return;
+            }
+
+            redirect('/students/profile?id=' . $studentId . '&notice=lesson-dismissed', 303);
+        } catch (Throwable $exception) {
+            error_log('Dismiss cancelled appointment failed: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Remove Cancelled Appointment', 'The cancelled appointment could not be removed. Please try again.', $studentId);
+        }
     });
 
     $router->get('/financials', static function (): void {
