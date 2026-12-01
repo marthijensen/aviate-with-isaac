@@ -164,7 +164,10 @@ $hiddenFields = $hiddenFields ?? [];
 
     </article>
     <?php if ($formAction === '/schedule'): ?>
-        <?php require __DIR__ . '/upcoming-lessons.php'; ?>
+        <?php
+            $showUpcomingLessonEditLinks = true;
+            require __DIR__ . '/upcoming-lessons.php';
+        ?>
     <?php endif; ?>
 
 </section>
