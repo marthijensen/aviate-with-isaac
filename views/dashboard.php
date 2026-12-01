@@ -1,6 +1,6 @@
 <?php
 /**
- * @var list<array{id: string, student_name: string, date: string, time: string, lesson_type: string}> $upcomingLessons
+ * @var list<array{id: string, student_name: string, date: string, time: string, lesson_type: string, can_edit: bool}> $upcomingLessons
  * @var string|null $upcomingLessonsError
  */
 ?>
