@@ -144,3 +144,29 @@ These policies are for the dedicated server-side roles, not anonymous or authent
 ### Verification
 
 Manual testing confirmed that the universal checklist displays, checking and unchecking save to Supabase, completion timestamps are set/cleared appropriately, and progress persists across refreshes and PHP restarts. The saved rows were independently inspected in Supabase SQL Editor. Offline regression tests are provided in `tests/StudentProgressTest.php`; run those and the existing test suite before deployment. The student-profile aggregate counters remain placeholders outside this PR.
+
+## Editing and Cancelling Lessons (Stories 31 and 32)
+
+- **Edit** updates `student_id`, `apointment_date`, `start_time` and `apointment_type` on one `appointments` row.
+- **Cancel** sets `status = 'cancelled'`. The row is kept, so the lesson stays on the student's record, labelled "Cancelled".
+- Both only change rows where `status = 'scheduled'` and the date is today or later. Cancelled, completed and past lessons are left alone.
+- Both write through `WriteDatabase` as `aviate_writer`. The update statements filter on `id` and `status`, so besides `UPDATE` on the changed columns, Postgres also needs `SELECT` on those two columns. Granting only these columns keeps the role restricted:
+
+```sql
+GRANT SELECT (id, status) ON public.appointments TO aviate_writer;
+GRANT UPDATE (student_id, apointment_date, start_time, apointment_type, status)
+ON public.appointments TO aviate_writer;
+```
+
+If RLS is enabled on `public.appointments`, `aviate_writer` also needs policies like the checklist ones above. An `UPDATE` with a `WHERE` clause only sees rows allowed by a `SELECT` policy, so it needs both:
+
+```sql
+CREATE POLICY "aviate_writer_read_appointments"
+ON public.appointments FOR SELECT TO aviate_writer USING (true);
+
+CREATE POLICY "aviate_writer_update_appointments"
+ON public.appointments FOR UPDATE TO aviate_writer
+USING (true) WITH CHECK (true);
+```
+
+As with the checklist SQL, this isn't an automatically run migration. Review existing grants and policies first. Without these, saving an edit or cancellation fails with a "could not be saved" or "could not be cancelled" message, and the details are logged on the server.
