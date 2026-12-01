@@ -199,6 +199,38 @@ final class Appointments
         return $statement->rowCount() === 1;
     }
 
+    /** Next five appointments, including cancellations not dismissed from the upcoming view. */
+    public static function upcomingForStudent(PDO $db, int $studentId, string $today): array
+    {
+        $statement = $db->prepare(
+            "SELECT a.id, a.apointment_date, a.start_time, a.apointment_type, a.status
+             FROM public.appointments a
+             WHERE a.student_id = :student_id
+               AND a.apointment_date >= :today
+               AND a.status IN ('scheduled', 'cancelled', 'canceled')
+               AND (a.status = 'scheduled' OR NOT EXISTS (
+                   SELECT 1 FROM public.dismissed_appointments d WHERE d.appointment_id = a.id
+               ))
+             ORDER BY a.apointment_date ASC, a.start_time ASC, a.id ASC
+             LIMIT 5"
+        );
+        $statement->execute(['student_id' => $studentId, 'today' => $today]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Hide a cancelled appointment from the upcoming view without changing its record. */
+    public static function dismissCancelled(PDO $db, int $id): bool
+    {
+        $statement = $db->prepare(
+            "INSERT INTO public.dismissed_appointments (appointment_id)
+             SELECT id FROM public.appointments
+             WHERE id = :id AND status IN ('cancelled', 'canceled')
+             ON CONFLICT DO NOTHING"
+        );
+        $statement->execute(['id' => $id]);
+        return $statement->rowCount() === 1;
+    }
+
     /**
      * Converts a Postgres time ("14:30:00") to an <input type="time"> value ("14:30").
      */

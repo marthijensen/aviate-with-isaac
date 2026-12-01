@@ -31,6 +31,7 @@ function test_db(): PDO
     $db->exec('CREATE TABLE public.students (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, status TEXT)');
     $db->exec('CREATE TABLE public.lessons (id INTEGER PRIMARY KEY, lesson_type TEXT)');
     $db->exec('CREATE TABLE public.appointments (id INTEGER PRIMARY KEY, student_id INTEGER, apointment_date TEXT, start_time TEXT, apointment_type TEXT, status TEXT)');
+    $db->exec('CREATE TABLE public.dismissed_appointments (appointment_id INTEGER PRIMARY KEY)');
 
     $db->exec("INSERT INTO public.students VALUES
         (1, 'Ava', 'Lee', 'active'),
@@ -140,6 +141,28 @@ check($upcoming === [], 'cancelled lesson is not on the dashboard');
 check(Appointments::statusLabel('cancelled') === 'Cancelled' && Appointments::statusLabel('canceled') === 'Cancelled', 'both spellings show as "Cancelled"');
 check(Appointments::statusLabel('completed') === 'Completed' && Appointments::statusLabel(null) === 'Scheduled', 'other statuses get readable labels');
 
+// --- Dismiss cancelled appointments without erasing history ---
+$viewDb = test_db();
+add_appointment($viewDb, 41, 1, $tomorrow, 'cancelled');
+add_appointment($viewDb, 42, 1, $tomorrow, 'scheduled');
+add_appointment($viewDb, 43, 1, $tomorrow, 'canceled');
+add_appointment($viewDb, 44, 2, $tomorrow, 'cancelled');
+add_appointment($viewDb, 45, 1, $tomorrow, 'completed');
+check(array_map('intval', array_column(Appointments::upcomingForStudent($viewDb, 1, $today->format('Y-m-d')), 'id')) === [41, 42, 43], 'student upcoming list includes only matching scheduled and undismissed cancelled rows');
+check(Appointments::dismissCancelled($viewDb, 41), 'cancelled appointment can be dismissed');
+check(!Appointments::dismissCancelled($viewDb, 41), 'duplicate dismissal is rejected');
+check(!Appointments::dismissCancelled($viewDb, 42) && !Appointments::dismissCancelled($viewDb, 45) && !Appointments::dismissCancelled($viewDb, 999), 'scheduled, completed and missing appointments cannot be dismissed');
+check(Appointments::find($viewDb, 41)['status'] === 'cancelled', 'dismissal preserves the original cancellation record');
+check(array_map('intval', array_column(Appointments::upcomingForStudent($viewDb, 1, $today->format('Y-m-d')), 'id')) === [42, 43], 'dismissal hides only the chosen appointment');
+check(array_map('intval', array_column(Appointments::upcomingForStudent($viewDb, 2, $today->format('Y-m-d')), 'id')) === [44], 'another student is unaffected');
+check(Appointments::dismissCancelled($viewDb, 43), 'alternate canceled spelling can be dismissed');
+for ($n = 50; $n < 57; $n++) {
+    add_appointment($viewDb, $n, 1, $tomorrow, 'cancelled');
+}
+check(count(Appointments::upcomingForStudent($viewDb, 1, $today->format('Y-m-d'))) === 5, 'upcoming list retains five-row limit');
+check(Appointments::dismissCancelled($viewDb, 50), 'first visible cancellation is dismissed');
+check(array_map('intval', array_column(Appointments::upcomingForStudent($viewDb, 1, $today->format('Y-m-d')), 'id')) === [42, 51, 52, 53, 54], 'dismissed appointments do not consume list slots');
+
 // --- Views ---
 
 function render_view(string $view, array $vars): string
@@ -152,6 +175,7 @@ function render_view(string $view, array $vars): string
 
 $profileVars = [
     'notice' => 'Lesson cancelled.',
+    'dismissAppointmentToken' => 'dismiss-token',
     'error' => null,
     'student' => ['id' => 1, 'first_name' => 'Ava', 'last_name' => 'Lee'],
     'appointmentsError' => null,
@@ -167,6 +191,7 @@ check(str_contains($html, '/appointments/edit?id=30') && str_contains($html, '/a
 check(!str_contains($html, '/appointments/edit?id=31') && !str_contains($html, '/appointments/cancel?id=31'), 'cancelled lesson has no Edit or Cancel links');
 check(substr_count($html, '<em class="warn">Cancelled</em>') === 2, 'cancelled lessons are labelled "Cancelled" in both lists');
 check(!str_contains($html, 'Completed'), 'cancelled lesson is not shown as completed');
+check(substr_count($html, 'action="/appointments/dismiss"') === 1 && str_contains($html, 'name="appointment_id" value="31"') && str_contains($html, 'value="dismiss-token"'), 'only upcoming cancelled appointment has a CSRF-protected Delete form');
 
 $html = render_view('cancel-lesson', [
     'appointment' => ['id' => 30, 'student_id' => 1, 'first_name' => 'Ava', 'last_name' => 'Lee', 'apointment_date' => '2026-12-01', 'start_time' => '14:30:00', 'apointment_type' => 'Flight'],

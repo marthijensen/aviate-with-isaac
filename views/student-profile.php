@@ -134,6 +134,14 @@
                             <?= e((string) ($appointment['start_time'] ?? 'Time TBD')) ?>
                             <?php if (Appointments::statusLabel($appointment['status'] ?? null) === 'Cancelled'): ?>
                                 <small><em class="warn">Cancelled</em></small>
+                                <?php if (isset($appointment['id'], $dismissAppointmentToken) && $dismissAppointmentToken !== ''): ?>
+                                    <form method="post" action="/appointments/dismiss" class="appointment-dismiss-form"
+                                          onsubmit="return confirm('Remove this cancelled appointment from the upcoming list? The lesson history will be retained.');">
+                                        <input type="hidden" name="appointment_id" value="<?= e((string) $appointment['id']) ?>">
+                                        <input type="hidden" name="csrf_token" value="<?= e($dismissAppointmentToken) ?>">
+                                        <button type="submit" title="Remove from upcoming appointments; retain history">Delete</button>
+                                    </form>
+                                <?php endif; ?>
                             <?php elseif (isset($appointment['id'])): ?>
                                 <small>
                                     <a href="/appointments/edit?id=<?= e((string) $appointment['id']) ?>">Edit</a>

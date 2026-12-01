@@ -170,3 +170,45 @@ USING (true) WITH CHECK (true);
 ```
 
 As with the checklist SQL, this isn't an automatically run migration. Review existing grants and policies first. Without these, saving an edit or cancellation fails with a "could not be saved" or "could not be cancelled" message, and the details are logged on the server.
+
+## Remove cancelled appointments from the upcoming view (PR #17)
+
+The student profile's **Delete** action dismisses only upcoming cancelled appointments. The original appointment remains unchanged and may still appear in Recent Lessons after its date passes. Dismissals are shared across the current internal application, not per-instructor; there is no instructor identity in this local model. The list filters dismissed cancelled appointments before its five-row limit. No DELETE grant on appointments is needed. The POST route uses the existing local-write and CSRF guards, checks appointment status and date, and inserts a single dismissal row. Dashboard and Schedule lists already exclude cancelled appointments.
+
+**Required before testing/deploying PR #17:** Run the following setup in the shared Supabase SQL Editor as an authorized administrator. This is documented SQL, not an automatically executed migration. Assumes the existing appointment key is an integer-compatible primary key and the edit/cancel permissions have already been configured. It adds a separate RLS-protected table; does not change or remove existing appointment rows, and does not widen the UPDATE policy on appointments.
+
+```sql
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.dismissed_appointments (
+    appointment_id bigint PRIMARY KEY REFERENCES public.appointments(id) ON DELETE CASCADE
+);
+
+ALTER TABLE public.dismissed_appointments ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.dismissed_appointments FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.dismissed_appointments TO readonly_user;
+GRANT INSERT (appointment_id) ON public.dismissed_appointments TO aviate_writer;
+GRANT SELECT (id, status) ON public.appointments TO aviate_writer;
+
+DROP POLICY IF EXISTS "readonly_user_read_dismissed_appointments" ON public.dismissed_appointments;
+CREATE POLICY "readonly_user_read_dismissed_appointments"
+ON public.dismissed_appointments FOR SELECT TO readonly_user USING (true);
+
+DROP POLICY IF EXISTS "aviate_writer_read_cancelled_for_dismissal" ON public.appointments;
+CREATE POLICY "aviate_writer_read_cancelled_for_dismissal"
+ON public.appointments FOR SELECT TO aviate_writer
+USING (status IN ('cancelled', 'canceled'));
+
+DROP POLICY IF EXISTS "aviate_writer_dismiss_cancelled" ON public.dismissed_appointments;
+CREATE POLICY "aviate_writer_dismiss_cancelled"
+ON public.dismissed_appointments FOR INSERT TO aviate_writer
+WITH CHECK (EXISTS (
+    SELECT 1 FROM public.appointments a
+    WHERE a.id = dismissed_appointments.appointment_id
+      AND a.status IN ('cancelled', 'canceled')
+));
+
+COMMIT;
+```
+
+Verify by removing a test cancellation through the app and querying `public.dismissed_appointments` joined to `public.appointments`. The appointment should still have cancelled status and disappear from the upcoming list after reload. Run `php tests/AppointmentsTest.php` for offline checks. Review all grants and policies before public deployment.

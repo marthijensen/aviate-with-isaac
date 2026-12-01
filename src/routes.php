@@ -5,6 +5,39 @@ declare(strict_types=1);
 /**
  * Application routes.
  */
+function loadUpcomingLessons(): array
+{
+    $upcomingLessons = [];
+    $upcomingLessonsError = null;
+
+    try {
+        $db = ReadOnlyDatabase::connect();
+        $zone = app_timezone();
+        $now = new DateTimeImmutable('now', $zone);
+
+        $statement = $db->prepare(
+            'SELECT id, student_id, apointment_date, start_time, apointment_type, status
+             FROM public.appointments
+             WHERE apointment_date >= :today
+             ORDER BY apointment_date ASC, start_time ASC'
+        );
+        $statement->execute(['today' => $now->format('Y-m-d')]);
+
+        $upcomingLessons = UpcomingLessons::prepare(
+            $statement->fetchAll(),
+            $db->query('SELECT id, first_name, last_name FROM public.students')->fetchAll(),
+            $now,
+            $zone,
+            10
+        );
+    } catch (Throwable $exception) {
+        error_log('Upcoming lessons: ' . $exception->getMessage());
+        $upcomingLessonsError = 'Upcoming lessons could not be loaded. Please try again later.';
+    }
+
+    return [$upcomingLessons, $upcomingLessonsError];
+}
+
 function app_router(): Router
 {
     $router = new Router();
@@ -22,59 +55,7 @@ function app_router(): Router
     });
 
     $router->get('/dashboard', static function (): void {
-        $upcomingLessons = [];
-        $upcomingLessonsError = null;
-
-            try {
-                $db = ReadOnlyDatabase::connect();
-
-                $zone = app_timezone();
-                $now = new DateTimeImmutable('now', $zone);
-                $today = $now->format('Y-m-d');
-
-                // Retrieve appointments from today onward.
-                $statement = $db->prepare(
-                    'SELECT
-                        id,
-                        student_id,
-                        apointment_date,
-                        start_time,
-                        apointment_type,
-                        status
-                    FROM public.appointments
-                    WHERE apointment_date >= :today
-                    ORDER BY apointment_date ASC, start_time ASC'
-                );
-
-                $statement->execute([
-                    'today' => $today,
-                ]);
-
-                $appointments = $statement->fetchAll();
-
-                // Retrieve student names for the appointment cards.
-                $students = $db->query(
-                    'SELECT id, first_name, last_name
-                    FROM public.students'
-                )->fetchAll();
-
-                // Reuse Sangchun's existing lesson formatting logic.
-                $upcomingLessons = UpcomingLessons::prepare(
-                    $appointments,
-                    $students,
-                    $now,
-                    $zone
-                );
-
-            } catch (Throwable $exception) {
-                error_log(
-                    'Upcoming lessons: ' . $exception->getMessage()
-                );
-
-                $upcomingLessonsError =
-                    'Upcoming lessons could not be loaded. Please try again later.';
-            }
-
+        [$upcomingLessons, $upcomingLessonsError] = loadUpcomingLessons();
 
         render('dashboard', [
             'title' => 'Dashboard',
@@ -191,29 +172,7 @@ function app_router(): Router
 
                             $recentLessons = $recentStatement->fetchAll();
 
-                            // Get the student's next five scheduled or cancelled
-                            // appointments, so cancellations stay visible.
-                            $upcomingStatement = $db->prepare(
-                                "SELECT
-                                    id,
-                                    apointment_date,
-                                    start_time,
-                                    apointment_type,
-                                    status
-                                FROM public.appointments
-                                WHERE student_id = :student_id
-                                AND apointment_date >= :today
-                                AND status IN ('scheduled', 'cancelled', 'canceled')
-                                ORDER BY apointment_date ASC, start_time ASC
-                                LIMIT 5"
-                            );
-
-                            $upcomingStatement->execute([
-                                'student_id' => $id,
-                                'today' => $today,
-                            ]);
-
-                            $upcomingAppointments = $upcomingStatement->fetchAll();
+                            $upcomingAppointments = Appointments::upcomingForStudent($db, (int) $id, $today);
 
                         } catch (Throwable $exception) {
                             error_log(
@@ -236,11 +195,13 @@ function app_router(): Router
         $notice = match ($_GET['notice'] ?? null) {
             'lesson-updated' => 'Lesson updated.',
             'lesson-cancelled' => 'Lesson cancelled.',
+            'lesson-dismissed' => 'Cancelled appointment removed from upcoming appointments.',
             default => null,
         };
 
         render('student-profile', [
             'title' => 'Student Profile',
+            'dismissAppointmentToken' => $student !== null ? csrf_token('dismiss_appointment_csrf') : null,
             'notice' => $notice,
             'student' => $student,
             'error' => $error,
@@ -486,7 +447,7 @@ function app_router(): Router
             error_log('Schedule lesson types: ' . $exception->getMessage());
             $lessonOptionsError = 'Lesson types could not be loaded.';
         }
-
+        [$upcomingLessons, $upcomingLessonsError] = loadUpcomingLessons();
         render('schedule', [
             'title' => 'Schedule Lesson',
             'fields' => [],
@@ -496,6 +457,8 @@ function app_router(): Router
             'studentOptionsError' => $studentOptionsError,
             'lessonOptions' => $lessonOptions,
             'lessonOptionsError' => $lessonOptionsError,
+            'upcomingLessons' => $upcomingLessons,
+            'upcomingLessonsError' => $upcomingLessonsError,
         ]);
     });
 
@@ -605,7 +568,7 @@ function app_router(): Router
                 http_response_code(500);
             }
         }
-
+        [$upcomingLessons, $upcomingLessonsError] = loadUpcomingLessons();
         render('schedule', [
             'title' => 'Schedule Lesson',
             'fields' => $fields,
@@ -615,6 +578,8 @@ function app_router(): Router
             'studentOptionsError' => $studentOptionsError,
             'lessonOptions' => $lessonOptions,
             'lessonOptionsError' => $lessonOptionsError,
+            'upcomingLessons' => $upcomingLessons,
+            'upcomingLessonsError' => $upcomingLessonsError,
         ]);
     });
 
@@ -735,6 +700,52 @@ function app_router(): Router
             'csrfToken' => csrf_token('cancel_lesson_csrf'),
             'errors' => ['Lesson could not be cancelled. Please try again.'],
         ]);
+    });
+
+    // Remove a cancelled appointment from the upcoming list, preserving its history.
+    $router->post('/appointments/dismiss', static function (): void {
+        if (!require_local_writes('Removing cancelled appointments is disabled in this environment.')
+            || !require_csrf('dismiss_appointment_csrf')) {
+            return;
+        }
+
+        $id = positive_id($_POST, 'appointment_id');
+        if ($id === null) {
+            http_response_code(400);
+            render_lesson_notice('Remove Cancelled Appointment', 'A valid lesson ID is required.');
+            return;
+        }
+
+        $studentId = null;
+        try {
+            $appointment = Appointments::find(ReadOnlyDatabase::connect(), $id);
+            if ($appointment === null) {
+                http_response_code(404);
+                render_lesson_notice('Remove Cancelled Appointment', 'Lesson not found.');
+                return;
+            }
+
+            $studentId = (int) $appointment['student_id'];
+            $today = (new DateTimeImmutable('now', app_timezone()))->format('Y-m-d');
+            if (!in_array($appointment['status'], ['cancelled', 'canceled'], true)
+                || (string) $appointment['apointment_date'] < $today) {
+                http_response_code(409);
+                render_lesson_notice('Remove Cancelled Appointment', 'Only upcoming cancelled appointments can be removed.', $studentId);
+                return;
+            }
+
+            if (!Appointments::dismissCancelled(WriteDatabase::connect(), $id)) {
+                http_response_code(409);
+                render_lesson_notice('Remove Cancelled Appointment', 'This appointment was already removed or changed. Return to the student profile.', $studentId);
+                return;
+            }
+
+            redirect('/students/profile?id=' . $studentId . '&notice=lesson-dismissed', 303);
+        } catch (Throwable $exception) {
+            error_log('Dismiss cancelled appointment failed: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Remove Cancelled Appointment', 'The cancelled appointment could not be removed. Please try again.', $studentId);
+        }
     });
 
     $router->get('/financials', static function (): void {
