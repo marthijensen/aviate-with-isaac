@@ -22,7 +22,7 @@ final class UpcomingLessons
     /**
      * Fetches upcoming appointments and their students from Supabase, soonest first.
      *
-     * @return list<array{id: string, student_name: string, date: string, time: string, lesson_type: string}>
+     * @return list<array{id: string, student_name: string, date: string, time: string, lesson_type: string, can_edit: bool}>
      */
     public static function fetch(SupabaseClient $supabase, DateTimeImmutable $now, DateTimeZone $zone, int $limit = self::DEFAULT_LIMIT): array
     {
@@ -50,7 +50,7 @@ final class UpcomingLessons
      *
      * @param list<array<string, mixed>> $appointments Rows from `appointments`
      * @param list<array<string, mixed>> $students Rows from `students`
-     * @return list<array{id: string, student_name: string, date: string, time: string, lesson_type: string}>
+     * @return list<array{id: string, student_name: string, date: string, time: string, lesson_type: string, can_edit: bool}>
      */
     public static function prepare(array $appointments, array $students, DateTimeImmutable $now, DateTimeZone $zone, int $limit = self::DEFAULT_LIMIT): array
     {
@@ -97,6 +97,8 @@ final class UpcomingLessons
 
             return [
                 'id' => (string) ($lesson['row']['id'] ?? ''),
+                // Match the edit UPDATE's scheduled-only restriction.
+                'can_edit' => ($lesson['row']['status'] ?? null) === 'scheduled',
                 // Fallbacks and formats match the cards in aviate-app.html.
                 'student_name' => $name !== '' ? $name : 'Student',
                 'date' => $lesson['date']->format('D n/j'),
