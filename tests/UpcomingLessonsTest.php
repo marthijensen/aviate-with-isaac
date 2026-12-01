@@ -69,6 +69,7 @@ $rows = [
 ];
 $result = UpcomingLessons::prepare($rows, $students, $now, $zone);
 check(ids($result) === [12, 16], 'past, completed and cancelled lessons are excluded');
+check(array_column($result, 'can_edit') === [true, false], 'only scheduled lessons are eligible for edit links');
 
 // Appointments without a start time stay listed for their whole day, after timed ones.
 $rows = [
