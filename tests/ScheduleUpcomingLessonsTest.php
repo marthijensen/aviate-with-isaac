@@ -45,11 +45,23 @@ $lesson = [
     'date' => 'Wed 12/2',
     'time' => '9:30 AM',
     'lesson_type' => 'Flight',
+    'can_edit' => true,
 ];
 
 $html = schedule_card_render($base + ['upcomingLessons' => [$lesson], 'upcomingLessonsError' => null]);
 schedule_card_check(str_contains($html, 'Upcoming Lessons') && str_contains($html, 'Upcoming Test Student'), 'Schedule must display upcoming lessons');
 schedule_card_check(str_contains($html, 'action="/schedule"'), 'Schedule form action must remain unchanged');
+schedule_card_check(str_contains($html, 'href="/appointments/edit?id=1"') && str_contains($html, 'Edit lesson'), 'Scheduled lesson links to its edit page');
+
+$other = array_replace($lesson, ['id' => '8', 'can_edit' => false]);
+$invalid = array_replace($lesson, ['id' => 'bad']);
+$html = schedule_card_render($base + ['upcomingLessons' => [$lesson, $other, $invalid], 'upcomingLessonsError' => null]);
+schedule_card_check(substr_count($html, 'href="/appointments/edit?id=') === 1, 'Only scheduled lessons with valid IDs are linked');
+
+ob_start();
+render('dashboard', ['title' => 'Dashboard', 'upcomingLessons' => [$lesson], 'upcomingLessonsError' => null]);
+$dashboardHtml = (string) ob_get_clean();
+schedule_card_check(str_contains($dashboardHtml, 'Upcoming Test Student') && !str_contains($dashboardHtml, 'href="/appointments/edit?id='), 'Dashboard card stays read-only');
 
 $html = schedule_card_render($base + ['upcomingLessons' => [], 'upcomingLessonsError' => null]);
 schedule_card_check(str_contains($html, 'No upcoming lessons scheduled.'), 'Schedule must display the empty state');
