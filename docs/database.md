@@ -212,3 +212,28 @@ COMMIT;
 ```
 
 Verify by removing a test cancellation through the app and querying `public.dismissed_appointments` joined to `public.appointments`. The appointment should still have cancelled status and disappear from the upcoming list after reload. Run `php tests/AppointmentsTest.php` for offline checks. Review all grants and policies before public deployment.
+
+## Editing Student Information (Story 25)
+
+`/students/edit?id=N` opens a form filled with the student's saved information. Saving it updates that row in `public.students` and returns to the profile with an "updated" message.
+
+- Editable fields: `first_name`, `last_name`, `email`, `phone`, `address`, `city`, `state`, `zip`, `course_id`, `training_goal` and `status`.
+- Name, email and course are required. The course must exist in `public.course`. Empty optional fields are saved as `NULL`, and the state is saved in upper case.
+- Status can be `active` or `inactive`. If a student already has some other status, it stays selectable so saving doesn't change it by accident.
+- The form is loaded through `ReadOnlyDatabase` and saved through `WriteDatabase` as `aviate_writer`, with the same local-write and CSRF guards as the other forms.
+
+The writer role needs `UPDATE` on those columns. Because the statement filters on `id`, it also needs `SELECT` on `id` (already granted for the checklist). With RLS enabled on `students`, it needs `SELECT` and `UPDATE` policies:
+
+```sql
+GRANT SELECT (id) ON public.students TO aviate_writer;
+GRANT UPDATE (first_name, last_name, email, phone, address, city, state, zip,
+              course_id, training_goal, status)
+ON public.students TO aviate_writer;
+
+DROP POLICY IF EXISTS "aviate_writer_update_students" ON public.students;
+CREATE POLICY "aviate_writer_update_students"
+ON public.students FOR UPDATE TO aviate_writer
+USING (true) WITH CHECK (true);
+```
+
+The `SELECT` policy `"aviate_writer_read_student_ids"` from the checklist section above is also required. This isn't an automatically run migration, so review existing grants and policies first. Without these, saving shows "Student information could not be saved" and the details are logged on the server. Run `php tests/StudentsTest.php` for offline checks.

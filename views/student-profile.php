@@ -53,6 +53,12 @@
                 </li>
             </ul>
 
+            <?php if (isset($student['id'])): ?>
+                <div class="actions">
+                    <a href="/students/edit?id=<?= e((string) $student['id']) ?>">Edit Student</a>
+                </div>
+            <?php endif; ?>
+
         </article>
     </section>
 
