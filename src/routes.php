@@ -196,6 +196,7 @@ function app_router(): Router
             'lesson-updated' => 'Lesson updated.',
             'lesson-cancelled' => 'Lesson cancelled.',
             'lesson-dismissed' => 'Cancelled appointment removed from upcoming appointments.',
+            'student-updated' => 'Student information updated.',
             default => null,
         };
 
@@ -416,6 +417,64 @@ function app_router(): Router
             'courseOptions' => $courseOptions,
             'courseOptionsError' => $courseOptionsError,
         ]);
+    });
+
+    // Display the Edit Student form with the student's current information.
+    $router->get('/students/edit', static function (): void {
+        $student = load_editable_student(positive_id($_GET, 'id'));
+
+        if ($student === null) {
+            return;
+        }
+
+        render_edit_student_form($student, Students::formValues($student), []);
+    });
+
+    // Save changes to a student's information.
+    $router->post('/students/edit', static function (): void {
+        if (!require_local_writes('Student editing is disabled in this environment.')
+            || !require_csrf('edit_student_csrf')) {
+            return;
+        }
+
+        $student = load_editable_student(positive_id($_POST, 'student_id'));
+
+        if ($student === null) {
+            return;
+        }
+
+        $id = (int) $student['id'];
+        $fields = Students::readForm($_POST);
+        $courses = load_course_options();
+        $courseIds = $courses['error'] === null
+            ? array_map(static fn(array $course): string => (string) $course['course_id'], $courses['options'])
+            : null;
+        $errors = Students::validate($fields, $courseIds, (string) ($student['status'] ?? ''));
+
+        if ($courses['error'] !== null) {
+            http_response_code(503);
+        } elseif ($errors !== []) {
+            http_response_code(422);
+        } else {
+            try {
+                if (!Students::update(WriteDatabase::connect(), $id, $fields)) {
+                    http_response_code(409);
+                    render_lesson_notice('Edit Student', 'This student could not be found. They may have been removed.');
+                    return;
+                }
+
+                // Reload the profile so it shows the saved information.
+                redirect('/students/profile?id=' . $id . '&notice=student-updated', 303);
+                return;
+
+            } catch (Throwable $exception) {
+                error_log('Edit student UPDATE failed: ' . $exception->getMessage());
+                $errors[] = 'Student information could not be saved. Please try again.';
+                http_response_code(500);
+            }
+        }
+
+        render_edit_student_form($student, $fields, $errors, $courses);
     });
 
     // Display the Schedule Lesson form.
@@ -880,6 +939,71 @@ function load_changeable_lesson(?int $id, string $title): ?array
     }
 
     return $appointment;
+}
+
+/**
+ * Loads a student for the Edit Student pages. Renders an error page and
+ * returns null if the ID is invalid, the student is missing, or the database is down.
+ *
+ * @return array<string, mixed>|null
+ */
+function load_editable_student(?int $id): ?array
+{
+    if ($id === null) {
+        http_response_code(400);
+        render_lesson_notice('Edit Student', 'A valid student ID is required.');
+        return null;
+    }
+
+    try {
+        $student = Students::find(ReadOnlyDatabase::connect(), $id);
+    } catch (Throwable $exception) {
+        error_log('Edit student load: ' . $exception->getMessage());
+        http_response_code(503);
+        render_lesson_notice('Edit Student', 'Student information is currently unavailable.', $id);
+        return null;
+    }
+
+    if ($student === null) {
+        http_response_code(404);
+        render_lesson_notice('Edit Student', 'Student not found.');
+        return null;
+    }
+
+    return $student;
+}
+
+/** @return array{options: list<array<string, mixed>>, error: string|null} */
+function load_course_options(): array
+{
+    try {
+        return ['options' => Students::courseOptions(ReadOnlyDatabase::connect()), 'error' => null];
+    } catch (Throwable $exception) {
+        error_log('Edit student courses: ' . $exception->getMessage());
+        return ['options' => [], 'error' => 'Courses could not be loaded.'];
+    }
+}
+
+/**
+ * @param array<string, mixed> $student The saved student row
+ * @param array<string, string> $fields Values to show in the form
+ * @param list<string> $errors
+ * @param array{options: list<array<string, mixed>>, error: string|null}|null $courses
+ */
+function render_edit_student_form(array $student, array $fields, array $errors, ?array $courses = null): void
+{
+    $courses ??= load_course_options();
+
+    render('edit-student', [
+        'title' => 'Edit Student',
+        'studentId' => (int) $student['id'],
+        'fields' => $fields,
+        'errors' => $errors,
+        'courseOptions' => $courses['options'],
+        'courseOptionsError' => $courses['error'],
+        'statusOptions' => Students::statusOptions((string) ($student['status'] ?? '')),
+        'csrfToken' => csrf_token('edit_student_csrf'),
+    ]);
 }
 
 /** Renders a short message page for lesson actions that can't continue. */

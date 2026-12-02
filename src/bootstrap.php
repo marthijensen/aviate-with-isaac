@@ -8,6 +8,7 @@ require_once __DIR__ . '/WriteDatabase.php';
 require_once __DIR__ . '/SupabaseClient.php';
 require_once __DIR__ . '/UpcomingLessons.php';
 require_once __DIR__ . '/Appointments.php';
+require_once __DIR__ . '/Students.php';
 require_once __DIR__ . '/Router.php';
 require_once __DIR__ . '/routes.php';
 
