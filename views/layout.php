@@ -20,6 +20,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/account.css" />
   </head>
   <body>
     <header class="app-header">
@@ -34,9 +35,9 @@
           <small>WITH ISAAC</small>
         </span>
       </a>
-      <div class="header-meta">
-        <span class="status"><span class="status-dot"></span><span>Briefing ready</span></span>
-      </div>
+    <div class="header-meta">
+        <?php require __DIR__ . '/account-controls.php'; ?>
+    </div>
     </header>
 
     <div class="app-shell">
