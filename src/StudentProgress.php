@@ -16,8 +16,7 @@ function progress_id($value): ?int
 
 function progress_writes_enabled(): bool
 {
-    return Env::get('AVIATE_LOCAL_WRITES', '0') === '1'
-        && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+    return application_writes_enabled();
 }
 
 function progress_json(int $status, array $body): void

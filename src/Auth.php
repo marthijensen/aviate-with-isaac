@@ -12,6 +12,17 @@ final class Auth
         return self::$user;
     }
 
+    public static function isGoogleAuthenticated(): bool
+    {
+        return in_array(
+            self::$user['role'] ?? null,
+            ['admin', 'instructor'],
+            true
+        )
+            && isset($_SESSION['auth_id'], $_SESSION['auth_sub'])
+            && $_SESSION['auth_id'] === (self::$user['id'] ?? null);
+    }
+
     public static function requireAdmin(): bool
     {
         if ((self::$user['role'] ?? null) === 'admin') {
