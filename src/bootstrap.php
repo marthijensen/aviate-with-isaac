@@ -60,17 +60,43 @@ function redirect(string $path, int $status = 302): void
 }
 
 /**
- * Database writes are only allowed during explicitly enabled local testing,
- * from the local machine. Sends a 403 and returns false otherwise.
+ * Determines whether database writes are permitted.
+ * Supports local testing and authenticated hosted access.
  */
+function application_writes_enabled(): bool
+{
+    $localAllowed =
+        Env::get('AVIATE_LOCAL_WRITES', '0') === '1'
+        && in_array(PHP_SAPI, ['cli-server', 'cli'], true)
+        && in_array(
+            $_SERVER['REMOTE_ADDR'] ?? '',
+            ['127.0.0.1', '::1'],
+            true
+        )
+        && (
+            PHP_SAPI === 'cli'
+            || (
+                class_exists(Auth::class, false)
+                && Auth::user() !== null
+            )
+        );
+
+    $remoteAllowed =
+        Env::get('AVIATE_REMOTE_WRITES', '0') === '1'
+        && parse_url(
+            Env::get('GOOGLE_REDIRECT_URI'),
+            PHP_URL_SCHEME
+        ) === 'https'
+        && class_exists(Auth::class, false)
+        && method_exists(Auth::class, 'isGoogleAuthenticated')
+        && Auth::isGoogleAuthenticated();
+
+    return $localAllowed || $remoteAllowed;
+}
+
 function require_local_writes(string $message): bool
 {
-    $remoteAddress = $_SERVER['REMOTE_ADDR'] ?? '';
-
-    if (
-        Env::get('AVIATE_LOCAL_WRITES', '0') !== '1'
-        || !in_array($remoteAddress, ['127.0.0.1', '::1'], true)
-    ) {
+    if (!application_writes_enabled()) {
         http_response_code(403);
         echo $message;
         return false;
