@@ -29,7 +29,7 @@ try {
     $db->beginTransaction();
 
     // Any student that has a course with checklist items.
-    $pair = $db->query(
+    $pair = ReadOnlyDatabase::connect()->query(
         'SELECT s.id AS student_id, ct.topic_id
         FROM public.students s
         JOIN public.course_topics ct ON ct.course_id = s.course_id
@@ -62,8 +62,10 @@ try {
     $statement->execute(['student_id' => $studentId, 'topic_id' => $topicId]);
 
     $statement = $db->prepare(
-        'INSERT INTO public.student_notes (id, student_id, note_text, created_at, updated_at)
-        VALUES (gen_random_uuid(), :student_id, :note, now(), now())'
+        'INSERT INTO public.student_notes
+            (student_id, note_text)
+        VALUES
+            (:student_id, :note)'
     );
     $statement->execute(['student_id' => $studentId, 'note' => 'General note, not about a lesson.']);
 

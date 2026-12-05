@@ -25,7 +25,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS student_notes_one_per_lesson
 
 COMMIT;
 
--- Permissions: the app's writer role needs SELECT, INSERT and UPDATE on student_notes
--- (the app reads through the secret key, writes through the writer role). If it does not have
--- them yet, run (replace app_writer with the role name from WRITE_DB_USER):
---   GRANT SELECT, INSERT, UPDATE ON public.student_notes TO app_writer;
+-- Additional permissions for the existing restricted
+-- database roles used by Aviate with Isaac.
+
+GRANT SELECT (course_topic_id)
+ON public.student_notes TO readonly_user;
+
+GRANT SELECT (course_topic_id, note_text, updated_at)
+ON public.student_notes TO aviate_writer;
+
+GRANT INSERT (course_topic_id)
+ON public.student_notes TO aviate_writer;
+
+-- Existing UPDATE and DELETE permissions and RLS
+-- policies are retained.

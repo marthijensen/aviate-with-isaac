@@ -69,7 +69,11 @@ $html = ob_get_clean();
 progress_check(str_contains($html, '&lt;Sample&gt; Student'), 'Student name not escaped');
 progress_check(substr_count($html, '>Completed</span>') === 1, 'Completion status incorrect');
 progress_check(substr_count($html, '>Pending</span>') === 1, 'Pending status incorrect');
-progress_check(str_contains($html, "fetch('/students/student-progress'"), 'Incorrect POST URL');
+progress_check(
+    str_contains($html, "const SAVE_URL = '/students/student-progress';")
+    && str_contains($html, 'fetch(SAVE_URL,'),
+    'Incorrect POST URL'
+);
 progress_check(str_contains($html, 'Preflight') && str_contains($html, 'Weather'), 'Topics from multiple courses should render');
 progress_check(str_contains($html, 'Training Topics'), 'Shared checklist heading missing');
 progress_check(str_contains($html, 'Progress is read-only'), 'Read-only notice absent');

@@ -55,39 +55,42 @@ final class ProgressNote
      * given, so the caller controls the transaction.
      */
     public static function save(PDO $db, int $studentId, int $topicId, ?string $note): void
-    {
-        $text = $note ?? '';
-
-        $update = $db->prepare(
-            'UPDATE public.student_notes
-            SET note_text = :note, updated_at = now()
-            WHERE student_id = :student_id AND course_topic_id = :topic_id'
+{
+    // Clearing a lesson note removes only that specific note.
+    if ($note === null || $note === '') {
+        $delete = $db->prepare(
+            'DELETE FROM public.student_notes
+             WHERE student_id = :student_id
+             AND course_topic_id = :topic_id'
         );
 
-        $update->execute([
-            'note' => $text,
+        $delete->execute([
             'student_id' => $studentId,
             'topic_id' => $topicId,
         ]);
 
-        // Edited an existing note, or there was nothing to clear.
-        if ($update->rowCount() > 0 || $text === '') {
-            return;
-        }
-
-        $insert = $db->prepare(
-            'INSERT INTO public.student_notes
-                (id, student_id, course_topic_id, note_text, created_at, updated_at)
-            VALUES
-                (gen_random_uuid(), :student_id, :topic_id, :note, now(), now())'
-        );
-
-        $insert->execute([
-            'student_id' => $studentId,
-            'topic_id' => $topicId,
-            'note' => $text,
-        ]);
+        return;
     }
+
+    // Insert a new note or update the existing one.
+    $statement = $db->prepare(
+        'INSERT INTO public.student_notes
+            (student_id, course_topic_id, note_text)
+         VALUES
+            (:student_id, :topic_id, :note)
+         ON CONFLICT (student_id, course_topic_id)
+         WHERE course_topic_id IS NOT NULL
+         DO UPDATE SET
+            note_text = EXCLUDED.note_text,
+            updated_at = now()'
+    );
+
+    $statement->execute([
+        'student_id' => $studentId,
+        'topic_id' => $topicId,
+        'note' => $note,
+    ]);
+}
 
     /** The saved note for a student and checklist item, or null when there is none. */
     public static function find(PDO $db, int $studentId, int $topicId): ?string
