@@ -73,7 +73,7 @@ function app_router(): Router
             // Connect using Marthi's read-only database account.
             $db = ReadOnlyDatabase::connect();
 
-            // Retrieve active students, oldest first.
+            // Retrieve all students in alphabetical order.
             $statement = $db->query(
                 "SELECT
                     id,
@@ -82,7 +82,6 @@ function app_router(): Router
                     created_at,
                     status
                  FROM public.students
-                 WHERE status = 'active'
                  ORDER BY last_name ASC, first_name ASC, id ASC"
             );
 
