@@ -1,10 +1,23 @@
+
 <?php
-// Student data supplied by the route/controller.
 $students = $students ?? null;
+
+$activeStudents = [];
+$inactiveStudents = [];
+
+foreach ($students ?? [] as $student) {
+    if (($student['status'] ?? '') === 'active') {
+        $activeStudents[] = $student;
+    } else {
+        $inactiveStudents[] = $student;
+    }
+}
+
+$groups = [
+    'Active Students' => $activeStudents,
+    'Inactive Students' => $inactiveStudents,
+];
 ?>
-<!-- ========================================== -->
-<!-- MAIN VIEW CONTENT                          -->
-<!-- ========================================== -->
 
 <h1>Students</h1>
 
@@ -18,45 +31,61 @@ $students = $students ?? null;
 
 <section class="fields-grid">
 
-    <article class="field-card">
+    <?php foreach ($groups as $heading => $group): ?>
 
-        <h2>Active Students</h2>
+        <article class="field-card">
 
-        <?php if ($students === null): ?>
+            <h2><?= e($heading) ?> (<?= count($group) ?>)</h2>
 
-            <p>Student records are not connected yet.</p>
+            <?php if ($students === null): ?>
 
-        <?php elseif ($students === []): ?>
+                <p>Student records could not be loaded.</p>
 
-            <p>No active students found.</p>
+            <?php elseif ($group === []): ?>
 
-        <?php else: ?>
+                <p>No <?= strtolower(e($heading)) ?> found.</p>
 
-            <ul class="rows">
+            <?php else: ?>
 
-                <?php foreach ($students as $student): ?>
+                <ul class="rows">
 
-                    <li>
-                        <span>
-                            <?php 
-                                // Fallback check for different potential database key names
-                                $firstName = $student['first_name'] ?? $student['FIRST_NAME'] ?? '';
-                                $lastName = $student['last_name'] ?? $student['LAST_NAME'] ?? '';
-                                $fullName = trim($firstName . ' ' . $lastName);
-                                $studentId = (string) ($student['id'] ?? $student['ID'] ?? '');
-                            ?>
-                            <a href="/students/profile?id=<?= rawurlencode($studentId) ?>" style="text-decoration: none; color: inherit;">
-                                <strong><?= htmlspecialchars($fullName !== '' ? $fullName : 'Unnamed Student', ENT_QUOTES, 'UTF-8') ?></strong>
-                            </a>
-                        </span>
-                    </li>
+                    <?php foreach ($group as $student): ?>
 
-                <?php endforeach; ?>
+                        <?php
+                        $fullName = trim(
+                            ($student['first_name'] ?? '') . ' ' .
+                            ($student['last_name'] ?? '')
+                        );
 
-            </ul>
+                        $studentId = (string) ($student['id'] ?? '');
+                        $status = (string) ($student['status'] ?? '');
+                        ?>
 
-        <?php endif; ?>
+                        <li>
+                            <span>
+                                <a href="/students/profile?id=<?= rawurlencode($studentId) ?>"
+                                   style="text-decoration: none; color: inherit;">
+                                    <strong>
+                                        <?= e($fullName !== '' ? $fullName : 'Unnamed Student') ?>
+                                    </strong>
+                                </a>
 
-    </article>
+                                <?php if (!in_array($status, ['active', 'inactive'], true)): ?>
+                                    <small>
+                                        (<?= e($status !== '' ? $status : 'Unknown status') ?>)
+                                    </small>
+                                <?php endif; ?>
+                            </span>
+                        </li>
+
+                    <?php endforeach; ?>
+
+                </ul>
+
+            <?php endif; ?>
+
+        </article>
+
+    <?php endforeach; ?>
 
 </section>
