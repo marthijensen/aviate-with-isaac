@@ -73,7 +73,7 @@ function app_router(): Router
             // Connect using Marthi's read-only database account.
             $db = ReadOnlyDatabase::connect();
 
-            // Retrieve active students, oldest first.
+            // Retrieve all students in alphabetical order.
             $statement = $db->query(
                 "SELECT
                     id,
@@ -82,7 +82,6 @@ function app_router(): Router
                     created_at,
                     status
                  FROM public.students
-                 WHERE status = 'active'
                  ORDER BY last_name ASC, first_name ASC, id ASC"
             );
 
@@ -368,15 +367,9 @@ function app_router(): Router
             session_start();
         }
 
-        // Reject requests outside explicitly enabled local development.
-        $remoteAddress = $_SERVER['REMOTE_ADDR'] ?? '';
-
-        if (
-            Env::get('AVIATE_LOCAL_WRITES', '0') !== '1'
-            || !in_array($remoteAddress, ['127.0.0.1', '::1'], true)
-        ) {
-            http_response_code(403);
-            echo 'Student creation is disabled in this environment.';
+        if (!require_local_writes(
+            'Student creation is disabled in this environment.'
+        )) {
             return;
         }
 
@@ -639,15 +632,9 @@ function app_router(): Router
             session_start();
         }
 
-        // Permit writes only during explicitly enabled local testing.
-        $remoteAddress = $_SERVER['REMOTE_ADDR'] ?? '';
-
-        if (
-            Env::get('AVIATE_LOCAL_WRITES', '0') !== '1'
-            || !in_array($remoteAddress, ['127.0.0.1', '::1'], true)
-        ) {
-            http_response_code(403);
-            echo 'Lesson scheduling is disabled in this environment.';
+        if (!require_local_writes(
+            'Lesson scheduling is disabled in this environment.'
+        )) {
             return;
         }
 
