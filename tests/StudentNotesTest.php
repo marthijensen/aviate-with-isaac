@@ -32,6 +32,7 @@ $studentB = (int) $argv[2];
 
 $prefix = 'Automated test ' . bin2hex(random_bytes(8));
 $failed = false;
+$lessonNoteId = null;
 
 function check(bool $condition, string $message): void
 {
@@ -238,6 +239,43 @@ try {
         'Student B note remains unchanged'
     );
 
+    // TEST 11: General notes must not touch checklist-specific notes.
+    $writer = WriteDatabase::connect();
+    $lessonText = $prefix . ' - Checklist note';
+    $insert = $writer->prepare(
+        'INSERT INTO public.student_notes (student_id, course_topic_id, note_text)
+         SELECT :student_id, t.topic_id, :note_text
+         FROM public.course_topics t
+         WHERE NOT EXISTS (
+             SELECT 1 FROM public.student_notes n
+             WHERE n.student_id = :existing_student_id AND n.course_topic_id = t.topic_id
+         )
+         ORDER BY t.topic_id
+         LIMIT 1
+         ON CONFLICT (student_id, course_topic_id) WHERE course_topic_id IS NOT NULL
+         DO NOTHING
+         RETURNING id'
+    );
+    $insert->execute([
+        'student_id' => $studentA,
+        'existing_student_id' => $studentA,
+        'note_text' => $lessonText,
+    ]);
+    $insertedId = $insert->fetchColumn();
+    check($insertedId !== false, 'Temporary checklist note created (requires an unused topic)');
+    $lessonNoteId = (string) $insertedId;
+
+    check(
+        !in_array($lessonNoteId, array_column(StudentNotes::getByStudent($studentA), 'id'), true),
+        'Checklist note excluded from general notes'
+    );
+    check(!StudentNotes::update($lessonNoteId, $studentA, $prefix . ' - Wrong edit'), 'Checklist note update rejected');
+    check(!StudentNotes::delete($lessonNoteId, $studentA), 'Checklist note deletion rejected');
+
+    $verify = $writer->prepare('SELECT note_text FROM public.student_notes WHERE id = :id');
+    $verify->execute(['id' => $lessonNoteId]);
+    check($verify->fetchColumn() === $lessonText, 'Checklist note remains unchanged');
+
 } catch (Throwable $exception) {
 
     $failed = true;
@@ -247,6 +285,19 @@ try {
         . PHP_EOL;
 
 } finally {
+
+    // Remove the exact temporary checklist note created by this test.
+    if ($lessonNoteId !== null) {
+        try {
+            $delete = WriteDatabase::connect()->prepare(
+                'DELETE FROM public.student_notes WHERE id = :id AND student_id = :student_id'
+            );
+            $delete->execute(['id' => $lessonNoteId, 'student_id' => $studentA]);
+        } catch (Throwable $exception) {
+            $failed = true;
+            echo 'Checklist test cleanup error: ' . $exception->getMessage() . PHP_EOL;
+        }
+    }
 
     // Remove only notes created by this test.
 

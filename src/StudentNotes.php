@@ -14,6 +14,7 @@ class StudentNotes
             'SELECT id, student_id, note_text, created_at, updated_at
              FROM public.student_notes
              WHERE student_id = :student_id
+             AND course_topic_id IS NULL
              ORDER BY created_at DESC, id DESC'
         );
 
@@ -35,8 +36,8 @@ class StudentNotes
 
         $stmt = $db->prepare(
             'INSERT INTO public.student_notes
-             (student_id, note_text)
-             VALUES (:student_id, :note_text)'
+             (student_id, note_text, course_topic_id)
+             VALUES (:student_id, :note_text, NULL)'
         );
 
         $stmt->execute([
@@ -66,7 +67,8 @@ class StudentNotes
              SET note_text = :note_text,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = :id
-             AND student_id = :student_id'
+             AND student_id = :student_id
+             AND course_topic_id IS NULL'
         );
 
         $stmt->execute([
@@ -88,7 +90,8 @@ class StudentNotes
         $stmt = $db->prepare(
             'DELETE FROM public.student_notes
              WHERE id = :id
-             AND student_id = :student_id'
+             AND student_id = :student_id
+             AND course_topic_id IS NULL'
         );
 
         $stmt->execute([
