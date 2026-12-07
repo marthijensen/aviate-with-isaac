@@ -110,6 +110,8 @@ function app_router(): Router
         $recentLessons = [];
         $upcomingAppointments = [];
         $appointmentsError = null;
+        $studentNotes = [];
+        $studentNotesError = null;
 
         $id = $_GET['id'] ?? null;
 
@@ -146,6 +148,13 @@ function app_router(): Router
                         $error = 'Student not found.';
                     } else {
                         $student = $studentRow;
+                        try {
+                            $studentNotes = StudentNotes::getByStudent((int) $id);
+                        } catch (Throwable $exception) {
+                            error_log('Student notes: ' . $exception->getMessage());
+                            $studentNotesError = 'Instructor notes could not be loaded.';
+                        }
+
                         try {
                             $today = (new DateTimeImmutable('now', app_timezone()))
                                 ->format('Y-m-d');
@@ -197,6 +206,9 @@ function app_router(): Router
             'lesson-cancelled' => 'Lesson cancelled.',
             'lesson-dismissed' => 'Cancelled appointment removed from upcoming appointments.',
             'student-updated' => 'Student information updated.',
+            'note-added' => 'Instructor note added.',
+            'note-updated' => 'Instructor note updated.',
+            'note-deleted' => 'Instructor note deleted.',
             default => null,
         };
 
@@ -209,7 +221,107 @@ function app_router(): Router
             'recentLessons' => $recentLessons,
             'upcomingAppointments' => $upcomingAppointments,
             'appointmentsError' => $appointmentsError,
+            'studentNotes' => $studentNotes,
+            'studentNotesError' => $studentNotesError,
+            'studentNotesToken' => $student !== null ? csrf_token('student_notes_csrf') : null,
         ]);
+    });
+
+    // Add an instructor note.
+    $router->post('/students/notes/add', static function (): void {
+        if (!require_local_writes('Adding notes is disabled.')
+            || !require_csrf('student_notes_csrf')) {
+            return;
+        }
+
+        $studentId = positive_id($_POST, 'student_id');
+        $noteText = $_POST['note_text'] ?? '';
+
+        if ($studentId === null || !is_string($noteText)) {
+            http_response_code(400);
+            render_lesson_notice('Add Instructor Note', 'Invalid student or note.', $studentId);
+            return;
+        }
+
+        try {
+            StudentNotes::add($studentId, $noteText);
+            redirect('/students/profile?id=' . $studentId . '&notice=note-added', 303);
+        } catch (InvalidArgumentException $exception) {
+            http_response_code(422);
+            render_lesson_notice('Add Instructor Note', $exception->getMessage(), $studentId);
+        } catch (Throwable $exception) {
+            error_log('Add student note: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Add Instructor Note', 'The note could not be saved.', $studentId);
+        }
+    });
+
+    // Edit an instructor note.
+    $router->post('/students/notes/edit', static function (): void {
+        if (!require_local_writes('Editing notes is disabled.')
+            || !require_csrf('student_notes_csrf')) {
+            return;
+        }
+
+        $studentId = positive_id($_POST, 'student_id');
+        $noteId = $_POST['note_id'] ?? '';
+        $noteText = $_POST['note_text'] ?? '';
+
+        if ($studentId === null || !is_string($noteId) || !is_string($noteText)
+            || !preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $noteId)) {
+            http_response_code(400);
+            render_lesson_notice('Edit Instructor Note', 'Invalid student or note.', $studentId);
+            return;
+        }
+
+        try {
+            if (!StudentNotes::update($noteId, $studentId, $noteText)) {
+                http_response_code(404);
+                render_lesson_notice('Edit Instructor Note', 'Note not found for this student.', $studentId);
+                return;
+            }
+
+            redirect('/students/profile?id=' . $studentId . '&notice=note-updated', 303);
+        } catch (InvalidArgumentException $exception) {
+            http_response_code(422);
+            render_lesson_notice('Edit Instructor Note', $exception->getMessage(), $studentId);
+        } catch (Throwable $exception) {
+            error_log('Edit student note: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Edit Instructor Note', 'The note could not be updated.', $studentId);
+        }
+    });
+
+    // Delete an instructor note.
+    $router->post('/students/notes/delete', static function (): void {
+        if (!require_local_writes('Deleting notes is disabled.')
+            || !require_csrf('student_notes_csrf')) {
+            return;
+        }
+
+        $studentId = positive_id($_POST, 'student_id');
+        $noteId = $_POST['note_id'] ?? '';
+
+        if ($studentId === null || !is_string($noteId)
+            || !preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $noteId)) {
+            http_response_code(400);
+            render_lesson_notice('Delete Instructor Note', 'Invalid student or note.', $studentId);
+            return;
+        }
+
+        try {
+            if (!StudentNotes::delete($noteId, $studentId)) {
+                http_response_code(404);
+                render_lesson_notice('Delete Instructor Note', 'Note not found for this student.', $studentId);
+                return;
+            }
+
+            redirect('/students/profile?id=' . $studentId . '&notice=note-deleted', 303);
+        } catch (Throwable $exception) {
+            error_log('Delete student note: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Delete Instructor Note', 'The note could not be deleted.', $studentId);
+        }
     });
 
     // Display the Add Student form.
