@@ -54,7 +54,7 @@
                 </li>
             </ul>
 
-            <?php if (isset($student['id'])): ?>
+                    <?php if (isset($student['id'])): ?>
                 <div class="actions">
                     <a href="/students/edit?id=<?= e((string) $student['id']) ?>">Edit Student</a>
                 </div>
@@ -87,6 +87,9 @@
             </div>
             <?php endif; ?>
         </article>
+        <!-- INSTRUCTOR NOTES -->
+        <?php require __DIR__ . '/student-notes.php'; ?>
+
     </section>
 
 <?php endif; ?>
