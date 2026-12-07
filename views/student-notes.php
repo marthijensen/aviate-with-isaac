@@ -1,13 +1,22 @@
+<?php
+$studentNotes = $studentNotes ?? [];
+$studentNotesError = $studentNotesError ?? null;
+$studentNotesToken = $studentNotesToken ?? '';
+?>
 
 <article class="field-card instructor-notes">
 
     <h2>Instructor Notes</h2>
 
-    <?php if ($studentNotesError !== null): ?>
+        <?php if ($studentNotesError !== null): ?>
 
-        <p><?= e($studentNotesError) ?></p>
+            <p><?= e($studentNotesError) ?></p>
 
-    <?php else: ?>
+        <?php elseif ($studentNotesToken === ''): ?>
+
+            <p>Instructor notes are currently unavailable.</p>
+
+        <?php else: ?>
 
         <!-- ADD NEW NOTE -->
 
