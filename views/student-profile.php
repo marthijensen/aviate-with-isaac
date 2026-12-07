@@ -22,15 +22,7 @@
     </section>
 
 <?php elseif ($student !== null): ?>
-    <?php
-    $progressSummary = $progressSummary ?? [
-        'percent' => 0,
-        'subtopicsCompleted' => 0,
-        'subtopicsTotal' => 0,
-        'topicsCompleted' => 0,
-        'topicsTotal' => 0,
-    ];
-    ?>
+    <?php $progressSummary = $progressSummary ?? null; ?>
 
     <section class="fields-grid">
         <article class="field-card">
@@ -76,6 +68,9 @@
                 <a href="/students/progress?id=<?= e((string) ($student['id'] ?? '')) ?>" style="font-weight: 600; text-decoration: none;">View Full Checklist →</a>
             </div>
 
+            <?php if ($progressSummary === null): ?>
+                <p>Progress is currently unavailable.</p>
+            <?php else: ?>
             <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; border-top: 1px solid #e2e8f0; padding-top: 20px;">
                 <div>
                     <div style="font-size: 2rem; font-weight: bold; color: #1a202c;"><?= (int) $progressSummary['percent'] ?>%</div>
@@ -90,6 +85,7 @@
                     <div style="font-size: 0.85rem; color: #718096; margin-top: 4px;">Subtopics complete</div>
                 </div>
             </div>
+            <?php endif; ?>
         </article>
     </section>
 

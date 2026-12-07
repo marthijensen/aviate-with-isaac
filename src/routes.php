@@ -35,11 +35,15 @@ function loadUpcomingLessons(): array
         $upcomingLessonsError = 'Upcoming lessons could not be loaded. Please try again later.';
     }
 
-return [$upcomingLessons, $upcomingLessonsError];
+    return [$upcomingLessons, $upcomingLessonsError];
 }
 
-function load_student_progress_summary(int $studentId): array
-{
+function load_student_progress_summary(
+    int $studentId,
+    ?array $topics = null,
+    ?array $rows = null,
+    ?PDO $db = null
+): ?array {
     $summary = [
         'percent' => 0,
         'subtopicsCompleted' => 0,
@@ -49,9 +53,11 @@ function load_student_progress_summary(int $studentId): array
     ];
 
     try {
-        $db = ReadOnlyDatabase::connect();
+        if ($topics === null || $rows === null) {
+            $db ??= ReadOnlyDatabase::connect();
+        }
 
-        $topics = $db->query(
+        $topics ??= $db->query(
             'SELECT topic_id, topic, subtopic
              FROM public.course_topics
              ORDER BY topic_id ASC'
@@ -61,13 +67,15 @@ function load_student_progress_summary(int $studentId): array
             return $summary;
         }
 
-        $statement = $db->prepare(
-            'SELECT course_topic_id, is_completed
-             FROM public.student_progress
-             WHERE student_id = :student_id'
-        );
-        $statement->execute(['student_id' => $studentId]);
-        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        if ($rows === null) {
+            $statement = $db->prepare(
+                'SELECT course_topic_id, is_completed
+                 FROM public.student_progress
+                 WHERE student_id = :student_id'
+            );
+            $statement->execute(['student_id' => $studentId]);
+            $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        }
 
         $completedIds = [];
         foreach ($rows as $row) {
@@ -118,7 +126,7 @@ function load_student_progress_summary(int $studentId): array
         ];
     } catch (Throwable $exception) {
         error_log('Student profile progress summary: ' . $exception->getMessage());
-        return $summary;
+        return null;
     }
 }
 
@@ -150,7 +158,7 @@ function app_router(): Router
 
 
 
-$router->get('/students', static function (): void {
+    $router->get('/students', static function (): void {
         $students = null;
 
         try {
@@ -170,17 +178,38 @@ $router->get('/students', static function (): void {
                  ORDER BY last_name ASC, first_name ASC, id ASC"
             );
 
-            $rows = $statement->fetchAll();
-            $students = [];
+            $students = $statement->fetchAll();
 
-            foreach ($rows as $row) {
-                $studentId = (int) ($row['id'] ?? 0);
-                $summary = $studentId > 0
-                    ? load_student_progress_summary($studentId)
-                    : ['percent' => 0];
+            // Load progress in bulk using the existing read-only connection.
+            if ($students !== []) {
+                try {
+                    $topics = $db->query(
+                        'SELECT topic_id, topic, subtopic
+                         FROM public.course_topics
+                         ORDER BY topic_id ASC'
+                    )->fetchAll(PDO::FETCH_ASSOC);
 
-                $row['progress_percent'] = (int) ($summary['percent'] ?? 0);
-                $students[] = $row;
+                    $progressByStudent = [];
+                    $progressRows = $db->query(
+                        'SELECT student_id, course_topic_id, is_completed
+                         FROM public.student_progress
+                         WHERE is_completed = TRUE'
+                    );
+                    while ($row = $progressRows->fetch(PDO::FETCH_ASSOC)) {
+                        $progressByStudent[(int) $row['student_id']][] = $row;
+                    }
+
+                    foreach ($students as $index => $row) {
+                        $studentId = (int) ($row['id'] ?? 0);
+                        $summary = $studentId > 0
+                            ? load_student_progress_summary($studentId, $topics, $progressByStudent[$studentId] ?? [])
+                            : null;
+                        $students[$index]['progress_percent'] = $summary['percent'] ?? null;
+                    }
+                } catch (Throwable $exception) {
+                    // Keep the student list available even if progress cannot be loaded.
+                    error_log('Student list progress: ' . $exception->getMessage());
+                }
             }
         } catch (Throwable $exception) {
             error_log(
@@ -294,17 +323,11 @@ $router->get('/students', static function (): void {
             default => null,
         };
 
-$progressSummary = $student !== null
-            ? load_student_progress_summary((int) $student['id'])
-            : [
-                'percent' => 0,
-                'subtopicsCompleted' => 0,
-                'subtopicsTotal' => 0,
-                'topicsCompleted' => 0,
-                'topicsTotal' => 0,
-            ];
+        $progressSummary = $student !== null
+            ? load_student_progress_summary((int) $student['id'], db: $db)
+            : null;
 
-render('student-profile', [
+        render('student-profile', [
             'title' => 'Student Profile',
             'dismissAppointmentToken' => $student !== null ? csrf_token('dismiss_appointment_csrf') : null,
             'notice' => $notice,

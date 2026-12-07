@@ -61,7 +61,7 @@ $groups = [
                         $status = (string) ($student['status'] ?? '');
                         $trainingGoal = trim((string) ($student['training_goal'] ?? ''));
                         $goalLabel = $trainingGoal !== '' ? $trainingGoal : 'No training goal set';
-                        $progressPercent = (int) ($student['progress_percent'] ?? 0);
+                        $progressPercent = isset($student['progress_percent']) ? (int) $student['progress_percent'] : null;
                         ?>
 
                         <li style="padding-top: 0.45rem; padding-bottom: 0.45rem;">
@@ -85,7 +85,7 @@ $groups = [
                             </span>
 
                             <span class="when">
-                                <strong><?= $progressPercent ?>%</strong>
+                                <strong><?= $progressPercent === null ? 'Unavailable' : $progressPercent . '%' ?></strong>
                             </span>
                         </li>
 
