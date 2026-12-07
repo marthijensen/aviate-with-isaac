@@ -35,7 +35,91 @@ function loadUpcomingLessons(): array
         $upcomingLessonsError = 'Upcoming lessons could not be loaded. Please try again later.';
     }
 
-    return [$upcomingLessons, $upcomingLessonsError];
+return [$upcomingLessons, $upcomingLessonsError];
+}
+
+function load_student_progress_summary(int $studentId): array
+{
+    $summary = [
+        'percent' => 0,
+        'subtopicsCompleted' => 0,
+        'subtopicsTotal' => 0,
+        'topicsCompleted' => 0,
+        'topicsTotal' => 0,
+    ];
+
+    try {
+        $db = ReadOnlyDatabase::connect();
+
+        $topics = $db->query(
+            'SELECT topic_id, topic, subtopic
+             FROM public.course_topics
+             ORDER BY topic_id ASC'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        if ($topics === []) {
+            return $summary;
+        }
+
+        $statement = $db->prepare(
+            'SELECT course_topic_id, is_completed
+             FROM public.student_progress
+             WHERE student_id = :student_id'
+        );
+        $statement->execute(['student_id' => $studentId]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+
+        $completedIds = [];
+        foreach ($rows as $row) {
+            if (in_array($row['is_completed'] ?? null, [true, 1, '1', 't', 'true'], true)) {
+                $completedIds[(int) ($row['course_topic_id'] ?? 0)] = true;
+            }
+        }
+
+        $groupedTopics = [];
+        foreach ($topics as $topicRow) {
+            $topicName = trim((string) ($topicRow['topic'] ?? 'General Topic'));
+            $topicId = (int) ($topicRow['topic_id'] ?? 0);
+            $groupedTopics[$topicName][] = $topicId;
+        }
+
+        $subtopicsTotal = 0;
+        $subtopicsCompleted = 0;
+        $topicsTotal = count($groupedTopics);
+        $topicsCompleted = 0;
+
+        foreach ($groupedTopics as $topicIds) {
+            $groupCount = count($topicIds);
+            $groupDone = 0;
+
+            foreach ($topicIds as $topicId) {
+                $subtopicsTotal++;
+                if (isset($completedIds[$topicId])) {
+                    $subtopicsCompleted++;
+                    $groupDone++;
+                }
+            }
+
+            if ($groupCount > 0 && $groupDone === $groupCount) {
+                $topicsCompleted++;
+            }
+        }
+
+        $percent = $subtopicsTotal > 0
+            ? (int) round(($subtopicsCompleted / $subtopicsTotal) * 100)
+            : 0;
+
+        return [
+            'percent' => $percent,
+            'subtopicsCompleted' => $subtopicsCompleted,
+            'subtopicsTotal' => $subtopicsTotal,
+            'topicsCompleted' => $topicsCompleted,
+            'topicsTotal' => $topicsTotal,
+        ];
+    } catch (Throwable $exception) {
+        error_log('Student profile progress summary: ' . $exception->getMessage());
+        return $summary;
+    }
 }
 
 function app_router(): Router
@@ -66,7 +150,7 @@ function app_router(): Router
 
 
 
-    $router->get('/students', static function (): void {
+$router->get('/students', static function (): void {
         $students = null;
 
         try {
@@ -79,14 +163,25 @@ function app_router(): Router
                     id,
                     first_name,
                     last_name,
+                    training_goal,
                     created_at,
                     status
                  FROM public.students
                  ORDER BY last_name ASC, first_name ASC, id ASC"
             );
 
-            $students = $statement->fetchAll();
+            $rows = $statement->fetchAll();
+            $students = [];
 
+            foreach ($rows as $row) {
+                $studentId = (int) ($row['id'] ?? 0);
+                $summary = $studentId > 0
+                    ? load_student_progress_summary($studentId)
+                    : ['percent' => 0];
+
+                $row['progress_percent'] = (int) ($summary['percent'] ?? 0);
+                $students[] = $row;
+            }
         } catch (Throwable $exception) {
             error_log(
                 'Student list database error: '
@@ -199,7 +294,17 @@ function app_router(): Router
             default => null,
         };
 
-        render('student-profile', [
+$progressSummary = $student !== null
+            ? load_student_progress_summary((int) $student['id'])
+            : [
+                'percent' => 0,
+                'subtopicsCompleted' => 0,
+                'subtopicsTotal' => 0,
+                'topicsCompleted' => 0,
+                'topicsTotal' => 0,
+            ];
+
+render('student-profile', [
             'title' => 'Student Profile',
             'dismissAppointmentToken' => $student !== null ? csrf_token('dismiss_appointment_csrf') : null,
             'notice' => $notice,
@@ -208,6 +313,7 @@ function app_router(): Router
             'recentLessons' => $recentLessons,
             'upcomingAppointments' => $upcomingAppointments,
             'appointmentsError' => $appointmentsError,
+            'progressSummary' => $progressSummary,
         ]);
     });
 
