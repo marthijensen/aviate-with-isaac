@@ -38,6 +38,98 @@ function loadUpcomingLessons(): array
     return [$upcomingLessons, $upcomingLessonsError];
 }
 
+function load_student_progress_summary(
+    int $studentId,
+    ?array $topics = null,
+    ?array $rows = null,
+    ?PDO $db = null
+): ?array {
+    $summary = [
+        'percent' => 0,
+        'subtopicsCompleted' => 0,
+        'subtopicsTotal' => 0,
+        'topicsCompleted' => 0,
+        'topicsTotal' => 0,
+    ];
+
+    try {
+        if ($topics === null || $rows === null) {
+            $db ??= ReadOnlyDatabase::connect();
+        }
+
+        $topics ??= $db->query(
+            'SELECT topic_id, topic, subtopic
+             FROM public.course_topics
+             ORDER BY topic_id ASC'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        if ($topics === []) {
+            return $summary;
+        }
+
+        if ($rows === null) {
+            $statement = $db->prepare(
+                'SELECT course_topic_id, is_completed
+                 FROM public.student_progress
+                 WHERE student_id = :student_id'
+            );
+            $statement->execute(['student_id' => $studentId]);
+            $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        }
+
+        $completedIds = [];
+        foreach ($rows as $row) {
+            if (in_array($row['is_completed'] ?? null, [true, 1, '1', 't', 'true'], true)) {
+                $completedIds[(int) ($row['course_topic_id'] ?? 0)] = true;
+            }
+        }
+
+        $groupedTopics = [];
+        foreach ($topics as $topicRow) {
+            $topicName = trim((string) ($topicRow['topic'] ?? 'General Topic'));
+            $topicId = (int) ($topicRow['topic_id'] ?? 0);
+            $groupedTopics[$topicName][] = $topicId;
+        }
+
+        $subtopicsTotal = 0;
+        $subtopicsCompleted = 0;
+        $topicsTotal = count($groupedTopics);
+        $topicsCompleted = 0;
+
+        foreach ($groupedTopics as $topicIds) {
+            $groupCount = count($topicIds);
+            $groupDone = 0;
+
+            foreach ($topicIds as $topicId) {
+                $subtopicsTotal++;
+                if (isset($completedIds[$topicId])) {
+                    $subtopicsCompleted++;
+                    $groupDone++;
+                }
+            }
+
+            if ($groupCount > 0 && $groupDone === $groupCount) {
+                $topicsCompleted++;
+            }
+        }
+
+        $percent = $subtopicsTotal > 0
+            ? (int) round(($subtopicsCompleted / $subtopicsTotal) * 100)
+            : 0;
+
+        return [
+            'percent' => $percent,
+            'subtopicsCompleted' => $subtopicsCompleted,
+            'subtopicsTotal' => $subtopicsTotal,
+            'topicsCompleted' => $topicsCompleted,
+            'topicsTotal' => $topicsTotal,
+        ];
+    } catch (Throwable $exception) {
+        error_log('Student profile progress summary: ' . $exception->getMessage());
+        return null;
+    }
+}
+
 function app_router(): Router
 {
     $router = new Router();
@@ -79,6 +171,7 @@ function app_router(): Router
                     id,
                     first_name,
                     last_name,
+                    training_goal,
                     created_at,
                     status
                  FROM public.students
@@ -87,6 +180,37 @@ function app_router(): Router
 
             $students = $statement->fetchAll();
 
+            // Load progress in bulk using the existing read-only connection.
+            if ($students !== []) {
+                try {
+                    $topics = $db->query(
+                        'SELECT topic_id, topic, subtopic
+                         FROM public.course_topics
+                         ORDER BY topic_id ASC'
+                    )->fetchAll(PDO::FETCH_ASSOC);
+
+                    $progressByStudent = [];
+                    $progressRows = $db->query(
+                        'SELECT student_id, course_topic_id, is_completed
+                         FROM public.student_progress
+                         WHERE is_completed = TRUE'
+                    );
+                    while ($row = $progressRows->fetch(PDO::FETCH_ASSOC)) {
+                        $progressByStudent[(int) $row['student_id']][] = $row;
+                    }
+
+                    foreach ($students as $index => $row) {
+                        $studentId = (int) ($row['id'] ?? 0);
+                        $summary = $studentId > 0
+                            ? load_student_progress_summary($studentId, $topics, $progressByStudent[$studentId] ?? [])
+                            : null;
+                        $students[$index]['progress_percent'] = $summary['percent'] ?? null;
+                    }
+                } catch (Throwable $exception) {
+                    // Keep the student list available even if progress cannot be loaded.
+                    error_log('Student list progress: ' . $exception->getMessage());
+                }
+            }
         } catch (Throwable $exception) {
             error_log(
                 'Student list database error: '
@@ -109,6 +233,8 @@ function app_router(): Router
         $recentLessons = [];
         $upcomingAppointments = [];
         $appointmentsError = null;
+        $studentNotes = [];
+        $studentNotesError = null;
 
         $id = $_GET['id'] ?? null;
 
@@ -145,6 +271,13 @@ function app_router(): Router
                         $error = 'Student not found.';
                     } else {
                         $student = $studentRow;
+                        try {
+                            $studentNotes = StudentNotes::getByStudent((int) $id);
+                        } catch (Throwable $exception) {
+                            error_log('Student notes: ' . $exception->getMessage());
+                            $studentNotesError = 'Instructor notes could not be loaded.';
+                        }
+
                         try {
                             $today = (new DateTimeImmutable('now', app_timezone()))
                                 ->format('Y-m-d');
@@ -196,8 +329,15 @@ function app_router(): Router
             'lesson-cancelled' => 'Lesson cancelled.',
             'lesson-dismissed' => 'Cancelled appointment removed from upcoming appointments.',
             'student-updated' => 'Student information updated.',
+            'note-added' => 'Instructor note added.',
+            'note-updated' => 'Instructor note updated.',
+            'note-deleted' => 'Instructor note deleted.',
             default => null,
         };
+
+        $progressSummary = $student !== null
+            ? load_student_progress_summary((int) $student['id'], db: $db)
+            : null;
 
         render('student-profile', [
             'title' => 'Student Profile',
@@ -208,7 +348,108 @@ function app_router(): Router
             'recentLessons' => $recentLessons,
             'upcomingAppointments' => $upcomingAppointments,
             'appointmentsError' => $appointmentsError,
+            'progressSummary' => $progressSummary,
+            'studentNotes' => $studentNotes,
+            'studentNotesError' => $studentNotesError,
+            'studentNotesToken' => $student !== null ? csrf_token('student_notes_csrf') : null,
         ]);
+    });
+
+    // Add an instructor note.
+    $router->post('/students/notes/add', static function (): void {
+        if (!require_local_writes('Adding notes is disabled.')
+            || !require_csrf('student_notes_csrf')) {
+            return;
+        }
+
+        $studentId = positive_id($_POST, 'student_id');
+        $noteText = $_POST['note_text'] ?? '';
+
+        if ($studentId === null || !is_string($noteText)) {
+            http_response_code(400);
+            render_lesson_notice('Add Instructor Note', 'Invalid student or note.', $studentId);
+            return;
+        }
+
+        try {
+            StudentNotes::add($studentId, $noteText);
+            redirect('/students/profile?id=' . $studentId . '&notice=note-added', 303);
+        } catch (InvalidArgumentException $exception) {
+            http_response_code(422);
+            render_lesson_notice('Add Instructor Note', $exception->getMessage(), $studentId);
+        } catch (Throwable $exception) {
+            error_log('Add student note: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Add Instructor Note', 'The note could not be saved.', $studentId);
+        }
+    });
+
+    // Edit an instructor note.
+    $router->post('/students/notes/edit', static function (): void {
+        if (!require_local_writes('Editing notes is disabled.')
+            || !require_csrf('student_notes_csrf')) {
+            return;
+        }
+
+        $studentId = positive_id($_POST, 'student_id');
+        $noteId = $_POST['note_id'] ?? '';
+        $noteText = $_POST['note_text'] ?? '';
+
+        if ($studentId === null || !is_string($noteId) || !is_string($noteText)
+            || !preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $noteId)) {
+            http_response_code(400);
+            render_lesson_notice('Edit Instructor Note', 'Invalid student or note.', $studentId);
+            return;
+        }
+
+        try {
+            if (!StudentNotes::update($noteId, $studentId, $noteText)) {
+                http_response_code(404);
+                render_lesson_notice('Edit Instructor Note', 'Note not found for this student.', $studentId);
+                return;
+            }
+
+            redirect('/students/profile?id=' . $studentId . '&notice=note-updated', 303);
+        } catch (InvalidArgumentException $exception) {
+            http_response_code(422);
+            render_lesson_notice('Edit Instructor Note', $exception->getMessage(), $studentId);
+        } catch (Throwable $exception) {
+            error_log('Edit student note: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Edit Instructor Note', 'The note could not be updated.', $studentId);
+        }
+    });
+
+    // Delete an instructor note.
+    $router->post('/students/notes/delete', static function (): void {
+        if (!require_local_writes('Deleting notes is disabled.')
+            || !require_csrf('student_notes_csrf')) {
+            return;
+        }
+
+        $studentId = positive_id($_POST, 'student_id');
+        $noteId = $_POST['note_id'] ?? '';
+
+        if ($studentId === null || !is_string($noteId)
+            || !preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $noteId)) {
+            http_response_code(400);
+            render_lesson_notice('Delete Instructor Note', 'Invalid student or note.', $studentId);
+            return;
+        }
+
+        try {
+            if (!StudentNotes::delete($noteId, $studentId)) {
+                http_response_code(404);
+                render_lesson_notice('Delete Instructor Note', 'Note not found for this student.', $studentId);
+                return;
+            }
+
+            redirect('/students/profile?id=' . $studentId . '&notice=note-deleted', 303);
+        } catch (Throwable $exception) {
+            error_log('Delete student note: ' . $exception->getMessage());
+            http_response_code(500);
+            render_lesson_notice('Delete Instructor Note', 'The note could not be deleted.', $studentId);
+        }
     });
 
     // Display the Add Student form.

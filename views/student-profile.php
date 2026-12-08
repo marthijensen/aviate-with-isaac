@@ -22,6 +22,7 @@
     </section>
 
 <?php elseif ($student !== null): ?>
+    <?php $progressSummary = $progressSummary ?? null; ?>
 
     <section class="fields-grid">
         <article class="field-card">
@@ -53,13 +54,42 @@
                 </li>
             </ul>
 
-            <?php if (isset($student['id'])): ?>
+                    <?php if (isset($student['id'])): ?>
                 <div class="actions">
                     <a href="/students/edit?id=<?= e((string) $student['id']) ?>">Edit Student</a>
                 </div>
             <?php endif; ?>
 
         </article>
+
+        <article class="field-card progress-card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                <h2 style="margin: 0;">Progress Tracker</h2>
+                <a href="/students/progress?id=<?= e((string) ($student['id'] ?? '')) ?>" style="font-weight: 600; text-decoration: none;">View Full Checklist →</a>
+            </div>
+
+            <?php if ($progressSummary === null): ?>
+                <p>Progress is currently unavailable.</p>
+            <?php else: ?>
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; border-top: 1px solid #e2e8f0; padding-top: 20px;">
+                <div>
+                    <div style="font-size: 2rem; font-weight: bold; color: #1a202c;"><?= (int) $progressSummary['percent'] ?>%</div>
+                    <div style="font-size: 0.85rem; color: #718096; margin-top: 4px;">Overall progress</div>
+                </div>
+                <div style="border-left: 1px solid #e2e8f0; padding-left: 20px;">
+                    <div style="font-size: 2rem; font-weight: bold; color: #1a202c;"><?= (int) $progressSummary['topicsCompleted'] ?> / <?= (int) $progressSummary['topicsTotal'] ?></div>
+                    <div style="font-size: 0.85rem; color: #718096; margin-top: 4px;">Topics complete</div>
+                </div>
+                <div style="border-left: 1px solid #e2e8f0; padding-left: 20px;">
+                    <div style="font-size: 2rem; font-weight: bold; color: #1a202c;"><?= (int) $progressSummary['subtopicsCompleted'] ?> / <?= (int) $progressSummary['subtopicsTotal'] ?></div>
+                    <div style="font-size: 0.85rem; color: #718096; margin-top: 4px;">Subtopics complete</div>
+                </div>
+            </div>
+            <?php endif; ?>
+        </article>
+        <!-- INSTRUCTOR NOTES -->
+        <?php require __DIR__ . '/student-notes.php'; ?>
+
     </section>
 
 <?php endif; ?>
@@ -67,7 +97,7 @@
 
 <?php if ($student !== null && $error === null): ?>
 
-<section class="fields-grid">
+<section class="fields-grid" style="margin-top: 22px;">
 
     <!-- RECENT LESSONS -->
     <article class="field-card">
@@ -163,30 +193,6 @@
         <?php endif; ?>
     </article>
 
-</section>
-
-<section class="fields-grid" style="margin-top: 20px;">
-    <article class="progress-card" style="width: 100%;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-            <h2 style="margin: 0;">Progress Tracker</h2>
-            <a href="/students/progress?id=<?= e((string) ($student['id'] ?? '')) ?>" style="font-weight: 600; text-decoration: none;">View Full Checklist →</a>
-        </div>
-        
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; border-top: 1px solid #e2e8f0; padding-top: 20px;">
-            <div>
-                <div style="font-size: 2rem; font-weight: bold; color: #1a202c;">%</div>
-                <div style="font-size: 0.85rem; color: #718096; margin-top: 4px;">Overall progress</div>
-            </div>
-            <div style="border-left: 1px solid #e2e8f0; padding-left: 20px;">
-                <div style="font-size: 2rem; font-weight: bold; color: #1a202c;">— / —</div>
-                <div style="font-size: 0.85rem; color: #718096; margin-top: 4px;">Subtopics complete</div>
-            </div>
-            <div style="border-left: 1px solid #e2e8f0; padding-left: 20px;">
-                <div style="font-size: 2rem; font-weight: bold; color: #1a202c;">— / —</div>
-                <div style="font-size: 0.85rem; color: #718096; margin-top: 4px;">Topics complete</div>
-            </div>
-        </div>
-    </article>
 </section>
 
 <?php endif; ?>

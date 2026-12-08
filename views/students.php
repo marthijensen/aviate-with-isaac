@@ -47,7 +47,7 @@ $groups = [
 
             <?php else: ?>
 
-                <ul class="rows">
+<ul class="rows" style="gap: 0.45rem;">
 
                     <?php foreach ($group as $student): ?>
 
@@ -59,10 +59,13 @@ $groups = [
 
                         $studentId = (string) ($student['id'] ?? '');
                         $status = (string) ($student['status'] ?? '');
+                        $trainingGoal = trim((string) ($student['training_goal'] ?? ''));
+                        $goalLabel = $trainingGoal !== '' ? $trainingGoal : 'No training goal set';
+                        $progressPercent = isset($student['progress_percent']) ? (int) $student['progress_percent'] : null;
                         ?>
 
-                        <li>
-                            <span>
+                        <li style="padding-top: 0.45rem; padding-bottom: 0.45rem;">
+                            <span style="line-height: 1.25;">
                                 <a href="/students/profile?id=<?= rawurlencode($studentId) ?>"
                                    style="text-decoration: none; color: inherit;">
                                     <strong>
@@ -75,13 +78,20 @@ $groups = [
                                         (<?= e($status !== '' ? $status : 'Unknown status') ?>)
                                     </small>
                                 <?php endif; ?>
+
+                                <small style="display: block; color: #52525b; margin-top: 2px;">
+                                    <?= e($goalLabel) ?>
+                                </small>
+                            </span>
+
+                            <span class="when">
+                                <strong><?= $progressPercent === null ? 'Unavailable' : $progressPercent . '%' ?></strong>
                             </span>
                         </li>
 
                     <?php endforeach; ?>
 
                 </ul>
-
             <?php endif; ?>
 
         </article>

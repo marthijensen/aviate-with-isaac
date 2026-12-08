@@ -418,3 +418,118 @@ textarea.field-input { min-height: 144px; resize: vertical; }
     min-height: 720px;
     border: 0;
 }
+
+
+/* ========================================
+   Instructor Notes
+   ======================================== */
+
+.instructor-notes {
+    min-width: 0;
+}
+
+.instructor-notes .note-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.instructor-notes .note-form label {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #122536;
+}
+
+.instructor-notes textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid #d5d9dd;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #122536;
+    font: inherit;
+    resize: vertical;
+}
+
+.instructor-notes textarea:focus {
+    outline: 2px solid #b89b5e;
+    outline-offset: 1px;
+}
+
+.instructor-notes .note-button {
+    background: #122536;
+    color: #ffffff;
+    border: none;
+    border-radius: 4px;
+    padding: 10px 18px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.instructor-notes .note-button:hover {
+    background: #233f55;
+}
+
+.student-notes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+.student-note {
+    background: #f5f2eb;
+    padding: 12px;
+    border-radius: 4px;
+}
+
+.note-date {
+    font-size: 0.78rem;
+    color: #687585;
+    margin-bottom: 8px;
+}
+
+.note-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+    margin: 0 0 10px;
+}
+
+.note-edit {
+    margin-top: 8px;
+}
+
+.note-edit summary {
+    cursor: pointer;
+    color: #543080;
+    font-size: 0.85rem;
+    text-decoration: underline;
+}
+
+.note-edit .note-form {
+    margin-top: 10px;
+}
+
+.note-delete-form {
+    margin-top: 6px;
+}
+
+.note-delete-button {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #a32f2f;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+    text-decoration: underline;
+}
+
+.notes-empty {
+    color: #687585;
+    font-size: 0.9rem;
+}
