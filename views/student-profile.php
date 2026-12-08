@@ -62,7 +62,7 @@
 
         </article>
 
-        <article class="progress-card">
+        <article class="field-card progress-card">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h2 style="margin: 0;">Progress Tracker</h2>
                 <a href="/students/progress?id=<?= e((string) ($student['id'] ?? '')) ?>" style="font-weight: 600; text-decoration: none;">View Full Checklist →</a>

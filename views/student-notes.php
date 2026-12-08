@@ -4,7 +4,7 @@ $studentNotesError = $studentNotesError ?? null;
 $studentNotesToken = $studentNotesToken ?? '';
 ?>
 
-<article class="field-card instructor-notes">
+<article class="field-card instructor-notes" style="grid-column: 1 / -1;">
 
     <h2>Instructor Notes</h2>
 
