@@ -97,7 +97,7 @@
 
 <?php if ($student !== null && $error === null): ?>
 
-<section class="fields-grid">
+<section class="fields-grid" style="margin-top: 22px;">
 
     <!-- RECENT LESSONS -->
     <article class="field-card">
